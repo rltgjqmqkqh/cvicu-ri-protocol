@@ -321,6 +321,7 @@ function doCheck(){
     }
 
     if(bsl < 100){
+      const deltaHypo = (state.prevBSL===null) ? 0 : Math.abs(bsl - state.prevBSL);
       state.hypo.mode = 'mild';
       state.hypo.consecutiveMid += 1;
       let interval, returnNote='';
@@ -330,11 +331,16 @@ function doCheck(){
       } else {
         interval = 2;
       }
+      let deltaNote = '';
+      if(deltaHypo >= 80){
+        interval = 1;
+        deltaNote = `\nΔBSL=${deltaHypo} (≥80) → 1시간 후 BSL 재검 (우선 적용)`;
+      }
       state.hypo.pendingInterval = interval;
       const msg = `<b>Hypoglycemia 관리 (BSL ${bsl})</b>\n` +
         `→ 80 ≤ BSL &lt; 100 (연속 ${state.hypo.consecutiveMid}회)\n` +
         `🛑 RI STOP 유지 (CIV 중단 유지)\n` +
-        `다음 BSL 재검: ${interval}시간 후` + returnNote +
+        `다음 BSL 재검: ${interval}시간 후` + deltaNote + returnNote +
         `\n현재까지 중단 누적: ${state.hypo.elapsed}h`;
       showResult(msg, 'mild');
       addHistory(bsl, `Hypo 80-100 (STOP) ×${state.hypo.consecutiveMid}`, `STOP (${state.rate.toFixed(1)})`, `${interval}시간 후`);
@@ -435,14 +441,15 @@ function doCheck(){
     nextCheck = '1시간 후 (q1hr)';
     statusText = 'Hypo &lt;80 (STOP)';
   } else if(bsl < 100){
-    state.hypo = {mode:'mild', elapsed:0, consecutiveMid:1, lastRateBeforeStop: state.rate, pendingInterval:2};
+    const hypoInterval = (delta >= 80) ? 1 : 2;
+    state.hypo = {mode:'mild', elapsed:0, consecutiveMid:1, lastRateBeforeStop: state.rate, pendingInterval:hypoInterval};
     msg = `<b>BSL ${bsl}</b>\n` +
       `→ 80 ≤ BSL &lt; 100 → Hypoglycemia (4번 항목)\n` +
       `🛑 RI STOP (CIV 중단 유지)\n` +
-      `다음 BSL 재검: 2시간 후 (해소까지 q2hr)`;
+      (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 BSL 재검 (우선 적용)` : `다음 BSL 재검: 2시간 후 (해소까지 q2hr)`);
     cls = 'mild';
     rateText = `STOP (${state.rate.toFixed(1)} 보유)`;
-    nextCheck = '2시간 후 (q2hr)';
+    nextCheck = `${hypoInterval}시간 후`;
     statusText = 'Hypo 80-100 (STOP)';
   } else if(bsl < 140){
     state.rate = Math.max(0, state.rate - 2);
