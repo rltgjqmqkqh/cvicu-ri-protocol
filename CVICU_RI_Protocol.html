@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CVICU RI Protocol</title>
+<style>
+  :root{
+    --navy:#1f2937; --accent:#2563eb; --danger:#dc2626; --warn:#d97706;
+    --good:#16a34a; --bg:#f3f4f6; --card:#ffffff; --border:#e5e7eb;
+  }
+  *{box-sizing:border-box;}
+  body{
+    font-family:-apple-system,"Apple SD Gothic Neo","Segoe UI",Roboto,sans-serif;
+    background:var(--bg); margin:0; padding:0; color:#111827;
+  }
+  .wrap{max-width:560px; margin:0 auto; padding:16px 16px 60px;}
+  header{
+    background:var(--navy); color:#fff; padding:18px 16px; border-radius:12px;
+    margin-bottom:14px;
+  }
+  header h1{margin:0; font-size:20px;}
+  header p{margin:6px 0 0; font-size:13px; opacity:.85;}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:12px;
+    padding:14px 16px; margin-bottom:14px;
+  }
+  .card h2{margin:0 0 10px; font-size:15px; color:var(--navy);}
+  .status-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .status-box{
+    background:#f9fafb; border:1px solid var(--border); border-radius:8px;
+    padding:10px; text-align:center;
+  }
+  .status-box .label{font-size:12px; color:#6b7280;}
+  .status-box .value{font-size:18px; font-weight:700; margin-top:4px; color:var(--navy);}
+  .status-box.full{grid-column:1 / -1;}
+  input[type=number]{
+    width:100%; padding:10px; font-size:16px; border:1px solid #d1d5db;
+    border-radius:8px; margin-top:6px;
+  }
+  label{font-size:13px; color:#374151; font-weight:600;}
+  button{
+    border:none; border-radius:8px; padding:12px 14px; font-size:15px;
+    font-weight:700; cursor:pointer; width:100%; margin-top:10px;
+  }
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-init{background:var(--good); color:#fff;}
+  .btn-reset{background:#9ca3af; color:#fff; font-size:13px; padding:8px;}
+  .btn-primary:active, .btn-init:active{opacity:.85;}
+  .result{
+    border-radius:10px; padding:12px 14px; margin-top:12px; font-size:14px;
+    line-height:1.6; white-space:pre-line; border:1px solid var(--border);
+  }
+  .result.severe{background:#fef2f2; border-color:#fecaca; color:#991b1b;}
+  .result.mild{background:#fffbeb; border-color:#fde68a; color:#92400e;}
+  .result.normal{background:#eff6ff; border-color:#bfdbfe; color:#1e3a8a;}
+  .result.target{background:#f0fdf4; border-color:#bbf7d0; color:#14532d;}
+  .result.notify{background:#fef2f2; border-color:#fca5a5; color:#7f1d1d; font-weight:700;}
+  .result.idle{background:#f3f4f6; border-color:#e5e7eb; color:#374151;}
+  table{width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px;}
+  th,td{border:1px solid var(--border); padding:6px 6px; text-align:center;}
+  th{background:#f9fafb;}
+  .hist{max-height:240px; overflow:auto;}
+  details{margin-bottom:14px;}
+  details summary{
+    cursor:pointer; font-weight:700; color:var(--navy); padding:10px 0;
+  }
+  .ref-table th{background:var(--navy); color:#fff; font-size:11.5px;}
+  .ref-table td{font-size:11.5px;}
+  .pill{display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700;}
+  .pill.idle{background:#e5e7eb; color:#374151;}
+  .pill.run{background:#dbeafe; color:#1d4ed8;}
+  .pill.hypo{background:#fee2e2; color:#b91c1c;}
+  .note{font-size:12px; color:#6b7280; margin-top:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>CVICU RI Protocol</h1>
+    <p>Insulin Continuous IV Infusion · 테스트용 시뮬레이터</p>
+    <p>RI 농도: 1 U/cc (1 U/hr = 1 cc/hr)</p>
+  </header>
+
+  <div class="card">
+    <h2>현재 상태</h2>
+    <div class="status-grid">
+      <div class="status-box">
+        <div class="label">상태</div>
+        <div class="value" id="statusLabel"><span class="pill idle">시작 전</span></div>
+      </div>
+      <div class="status-box">
+        <div class="label">현재 Rate</div>
+        <div class="value" id="rateLabel">- U/hr</div>
+      </div>
+      <div class="status-box">
+        <div class="label">직전 BSL</div>
+        <div class="value" id="prevBSLLabel">-</div>
+      </div>
+      <div class="status-box">
+        <div class="label">다음 BSL check</div>
+        <div class="value" id="nextCheckLabel">-</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="initCard">
+    <h2>① Initiation (최초 시작)</h2>
+    <label for="initBSL">최초 BSL (mg/dL)</label>
+    <input type="number" id="initBSL" placeholder="예: 200" onkeydown="if(event.key==='Enter'){event.preventDefault(); doInitiation();}">
+    <button class="btn-init" onclick="doInitiation()">▶ Initiation 실행</button>
+    <div class="note">160 ≤ BSL &lt; 240 → 1 U/hr 시작 · 240 ≤ BSL → 2 U/hr 시작 · BSL &lt; 160 → RI 시작 안 함(q4hr 모니터링)</div>
+  </div>
+
+  <div class="card" id="checkCard" style="display:none;">
+    <h2>② BSL 입력 → 중재 평가</h2>
+    <label for="bslInput">현재 BSL (mg/dL)</label>
+    <input type="number" id="bslInput" placeholder="예: 150" onkeydown="if(event.key==='Enter'){event.preventDefault(); doCheck();}">
+    <button class="btn-primary" onclick="doCheck()">평가하기</button>
+  </div>
+
+  <div id="resultBox"></div>
+
+  <div class="card">
+    <h2>기록 (History)</h2>
+    <div class="hist">
+      <table id="histTable">
+        <thead>
+          <tr><th>#</th><th>BSL</th><th>상태</th><th>Rate</th><th>다음 check</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <button class="btn-reset" onclick="resetAll()">↺ 전체 초기화</button>
+  </div>
+
+  <details>
+    <summary>📋 Protocol 참고표 보기</summary>
+
+    <div class="card">
+      <h2>1. BSL Check 간격</h2>
+      <table class="ref-table">
+        <tr><th>조건</th><th>검사 시점</th><th>이후 복귀 조건</th></tr>
+        <tr><td>기본(안정 구간)</td><td>q4hrs</td><td>—</td></tr>
+        <tr><td>BSL Δ≥80 변동 시</td><td>1hr 후 1회 재검</td><td>검사값에 따라 재조정</td></tr>
+        <tr><td>Hypoglycemia 관리 중<br>(BSL&lt;100)</td><td>BSL&lt;80: 1hr q<br>80≤BSL&lt;100: 2hr q</td><td>80≤BSL&lt;100 2회 연속 시<br>q4hr 복귀</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>2. Initiation</h2>
+      <table class="ref-table">
+        <tr><th>BSL (mg/dL)</th><th>Starting Rate</th></tr>
+        <tr><td>160 ≤ BSL &lt; 240</td><td>1 U/hr</td></tr>
+        <tr><td>240 ≤ BSL</td><td>2 U/hr</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>3. Maintenance (Target 180–240)</h2>
+      <table class="ref-table">
+        <tr><th>BSL (mg/dL)</th><th>조치</th></tr>
+        <tr><td>BSL &lt; 100</td><td>Hypoglycemia 기준 적용</td></tr>
+        <tr><td>100 ≤ BSL &lt; 140</td><td>Rate − 2 U/hr</td></tr>
+        <tr><td>140 ≤ BSL &lt; 180</td><td>Rate − 1 U/hr</td></tr>
+        <tr><td>180 ≤ BSL &lt; 240</td><td>Maintain rate</td></tr>
+        <tr><td>240 ≤ BSL &lt; 300</td><td>Rate + 1 U/hr (감소추세면 유지)</td></tr>
+        <tr><td>300 ≤ BSL &lt; 350</td><td>Rate + 2 U/hr (감소추세면 유지)</td></tr>
+        <tr><td>350 ≤ BSL</td><td>진료과 notify</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>4. Hypoglycemia</h2>
+      <table class="ref-table">
+        <tr><th>BSL (mg/dL)</th><th>조치</th></tr>
+        <tr><td>BSL &lt; 80</td><td>RI STOP, 적극적 처치, 1hr 후 재검(해소까지 q1hr)</td></tr>
+        <tr><td>80 ≤ BSL &lt; 100</td><td>RI STOP, 2hr 후 재검(해소까지 q2hr)<br>2회 연속 시 q4hr 복귀</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>5. 일시 중단 시 RI 재개</h2>
+      <table class="ref-table">
+        <tr><th>중단 시간</th><th>RI 재개 방침</th></tr>
+        <tr><td>≤ 2hr</td><td>마지막 용량 그대로 재시작, 예정대로 BSL check</td></tr>
+        <tr><td>&gt; 2hr</td><td>BSL check 후 Initiation 기준 적용</td></tr>
+      </table>
+    </div>
+  </details>
+
+</div>
+
+<script>
+let state = {
+  started: false,
+  rate: 0,
+  prevBSL: null,
+  hypo: null, // {mode:'severe'|'mild', elapsed:0, consecutiveMid:0, lastRateBeforeStop, pendingInterval}
+  seq: 0
+};
+
+function resetAll(){
+  state = {started:false, rate:0, prevBSL:null, hypo:null, seq:0};
+  document.getElementById('histTable').querySelector('tbody').innerHTML='';
+  document.getElementById('resultBox').innerHTML='';
+  document.getElementById('initCard').style.display='';
+  document.getElementById('checkCard').style.display='none';
+  document.getElementById('initBSL').value='';
+  document.getElementById('bslInput').value='';
+  updateStatusPanel('-', '-');
+}
+
+function updateStatusPanel(nextCheckText, deltaNote){
+  const statusLabel = document.getElementById('statusLabel');
+  if(state.hypo){
+    statusLabel.innerHTML = '<span class="pill hypo">Hypoglycemia 관리</span>';
+  } else if(state.started){
+    statusLabel.innerHTML = '<span class="pill run">RI 투여 중</span>';
+  } else {
+    statusLabel.innerHTML = '<span class="pill idle">시작 전</span>';
+  }
+  document.getElementById('rateLabel').textContent =
+    (state.hypo ? 'STOP (' + state.rate.toFixed(1) + ' U/hr 보유)' : state.rate.toFixed(1) + ' U/hr');
+  document.getElementById('prevBSLLabel').textContent = state.prevBSL===null ? '-' : state.prevBSL + ' mg/dL';
+  document.getElementById('nextCheckLabel').textContent = nextCheckText;
+}
+
+function addHistory(bsl, statusText, rateText, nextCheckText){
+  state.seq++;
+  const tbody = document.getElementById('histTable').querySelector('tbody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${state.seq}</td><td>${bsl}</td><td>${statusText}</td><td>${rateText}</td><td>${nextCheckText}</td>`;
+  tbody.appendChild(tr);
+  tbody.parentElement.parentElement.scrollTop = tbody.parentElement.parentElement.scrollHeight;
+}
+
+function showResult(html, cls){
+  document.getElementById('resultBox').innerHTML =
+    `<div class="result ${cls}">${html}</div>`;
+}
+
+function doInitiation(){
+  const v = document.getElementById('initBSL').value;
+  if(v===''){ alert('BSL을 입력해주세요.'); return; }
+  const bsl = parseFloat(v);
+  let msg, cls, rateText, nextCheck, statusText;
+
+  if(bsl < 160){
+    state.started = false;
+    state.rate = 0;
+    msg = `<b>Initiation 평가 (BSL ${bsl})</b>\n` +
+          `→ BSL &lt; 160: RI Initiation 기준 미충족.\n` +
+          `RI를 시작하지 않습니다.\n` +
+          `q4hr 간격으로 BSL 모니터링을 권장합니다.`;
+    cls = 'idle';
+    rateText = '0 (시작 안 함)';
+    nextCheck = 'q4hr';
+    statusText = '시작 안 함';
+  } else if(bsl < 240){
+    state.started = true;
+    state.rate = 1;
+    msg = `<b>Initiation 평가 (BSL ${bsl})</b>\n` +
+          `→ 160 ≤ BSL &lt; 240\n` +
+          `▶ RI CIV 시작: <b>1 U/hr (1 cc/hr)</b>\n` +
+          `다음 BSL 재검: 4시간 후 (q4hr)`;
+    cls = 'normal';
+    rateText = '1 U/hr';
+    nextCheck = '4시간 후 (q4hr)';
+    statusText = 'Initiation';
+  } else {
+    state.started = true;
+    state.rate = 2;
+    msg = `<b>Initiation 평가 (BSL ${bsl})</b>\n` +
+          `→ 240 ≤ BSL\n` +
+          `▶ RI CIV 시작: <b>2 U/hr (2 cc/hr)</b>\n` +
+          `다음 BSL 재검: 4시간 후 (q4hr)`;
+    cls = 'normal';
+    rateText = '2 U/hr';
+    nextCheck = '4시간 후 (q4hr)';
+    statusText = 'Initiation';
+  }
+
+  state.prevBSL = bsl;
+  state.hypo = null;
+  showResult(msg, cls);
+  addHistory(bsl, statusText, rateText, nextCheck);
+  updateStatusPanel(nextCheck);
+
+  document.getElementById('checkCard').style.display='';
+  document.getElementById('initCard').style.display = state.started ? 'none' : '';
+}
+
+function doCheck(){
+  const v = document.getElementById('bslInput').value;
+  if(v===''){ alert('BSL을 입력해주세요.'); return; }
+  const bsl = parseFloat(v);
+  document.getElementById('bslInput').value='';
+
+  // ---- Case A: currently in hypoglycemia management ----
+  if(state.hypo){
+    // accumulate elapsed time from the interval we just "waited"
+    state.hypo.elapsed += state.hypo.pendingInterval;
+
+    if(bsl < 80){
+      state.hypo.mode = 'severe';
+      state.hypo.consecutiveMid = 0;
+      state.hypo.pendingInterval = 1;
+      const msg = `<b>Hypoglycemia 관리 (BSL ${bsl})</b>\n` +
+        `→ BSL &lt; 80\n` +
+        `🛑 RI STOP 유지 (CIV 중단 유지)\n` +
+        `① 적극적 hypoglycemia 처치 지속\n` +
+        `② 1시간 후 BSL 재검 (해소까지 q1hr)\n` +
+        `현재까지 중단 누적: ${state.hypo.elapsed}h`;
+      showResult(msg, 'severe');
+      addHistory(bsl, 'Hypo &lt;80 (STOP)', `STOP (${state.rate.toFixed(1)})`, '1시간 후');
+      updateStatusPanel('1시간 후 (q1hr)');
+      state.prevBSL = bsl;
+      return;
+    }
+
+    if(bsl < 100){
+      state.hypo.mode = 'mild';
+      state.hypo.consecutiveMid += 1;
+      let interval, returnNote='';
+      if(state.hypo.consecutiveMid >= 2){
+        interval = 4;
+        returnNote = `\n※ 80≤BSL&lt;100 2회 연속 → BSL check 간격 q4hr로 복귀 (RI는 BSL≥100 확인 시까지 STOP 유지)`;
+      } else {
+        interval = 2;
+      }
+      state.hypo.pendingInterval = interval;
+      const msg = `<b>Hypoglycemia 관리 (BSL ${bsl})</b>\n` +
+        `→ 80 ≤ BSL &lt; 100 (연속 ${state.hypo.consecutiveMid}회)\n` +
+        `🛑 RI STOP 유지 (CIV 중단 유지)\n` +
+        `다음 BSL 재검: ${interval}시간 후` + returnNote +
+        `\n현재까지 중단 누적: ${state.hypo.elapsed}h`;
+      showResult(msg, 'mild');
+      addHistory(bsl, `Hypo 80-100 (STOP) ×${state.hypo.consecutiveMid}`, `STOP (${state.rate.toFixed(1)})`, `${interval}시간 후`);
+      updateStatusPanel(`${interval}시간 후 (q${interval}hr)`);
+      state.prevBSL = bsl;
+      return;
+    }
+
+    // bsl >= 100: hypoglycemia resolved -> apply resume rule (section 5)
+    const elapsed = state.hypo.elapsed;
+    const lastRate = state.hypo.lastRateBeforeStop;
+    const priorBSL = state.prevBSL; // BSL right before entering hypo stop chain... (we keep updating prevBSL each step)
+    let msg, cls, rateText, nextCheck, statusText;
+
+    if(elapsed <= 2){
+      state.started = true;
+      state.rate = lastRate;
+      const delta = (priorBSL===null) ? 0 : Math.abs(bsl - priorBSL);
+      const interval = (delta >= 80) ? 1 : 4;
+      msg = `<b>Hypoglycemia 해소 (BSL ${bsl} ≥ 100)</b>\n` +
+        `중단 시간 ${elapsed}h ≤ 2h\n` +
+        `▶ RI CIV 마지막 용량(<b>${lastRate} U/hr</b>)으로 재시작\n` +
+        `예정대로 BSL check 진행.\n` +
+        (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+      cls = 'normal';
+      rateText = `${lastRate} U/hr (재개)`;
+      nextCheck = interval + '시간 후';
+      statusText = '해소→재개(≤2hr)';
+      state.hypo = null;
+      updateStatusPanel(nextCheck);
+    } else {
+      // >2hr -> apply Initiation criteria to current BSL
+      state.hypo = null;
+      if(bsl < 160){
+        state.started = false;
+        state.rate = 0;
+        msg = `<b>Hypoglycemia 해소 (BSL ${bsl} ≥ 100)</b>\n` +
+          `중단 시간 ${elapsed}h &gt; 2h → BSL check 후 Initiation 기준 재적용\n` +
+          `→ BSL &lt; 160: RI 재시작하지 않음. q4hr 모니터링 권장.`;
+        cls = 'idle';
+        rateText = '0 (시작 안 함)';
+        nextCheck = 'q4hr';
+        statusText = '해소→Initiation 재평가(중단 안함)';
+      } else if(bsl < 240){
+        state.started = true;
+        state.rate = 1;
+        msg = `<b>Hypoglycemia 해소 (BSL ${bsl} ≥ 100)</b>\n` +
+          `중단 시간 ${elapsed}h &gt; 2h → BSL check 후 Initiation 기준 재적용\n` +
+          `→ 160≤BSL&lt;240 → RI CIV <b>1 U/hr</b>로 재시작\n` +
+          `다음 BSL 재검: 4시간 후 (q4hr)`;
+        cls = 'normal';
+        rateText = '1 U/hr (재시작)';
+        nextCheck = '4시간 후 (q4hr)';
+        statusText = '해소→Initiation 재시작';
+      } else {
+        state.started = true;
+        state.rate = 2;
+        msg = `<b>Hypoglycemia 해소 (BSL ${bsl} ≥ 100)</b>\n` +
+          `중단 시간 ${elapsed}h &gt; 2h → BSL check 후 Initiation 기준 재적용\n` +
+          `→ 240≤BSL → RI CIV <b>2 U/hr</b>로 재시작\n` +
+          `다음 BSL 재검: 4시간 후 (q4hr)`;
+        cls = 'normal';
+        rateText = '2 U/hr (재시작)';
+        nextCheck = '4시간 후 (q4hr)';
+        statusText = '해소→Initiation 재시작';
+      }
+      updateStatusPanel(nextCheck);
+    }
+
+    showResult(msg, cls);
+    addHistory(bsl, statusText, rateText, nextCheck);
+    state.prevBSL = bsl;
+    document.getElementById('initCard').style.display = state.started ? 'none' : '';
+    return;
+  }
+
+  // ---- Case B: not yet started (idle) -> treat as Initiation evaluation ----
+  if(!state.started){
+    document.getElementById('initBSL').value = bsl;
+    doInitiation();
+    return;
+  }
+
+  // ---- Case C: normal running / maintenance evaluation ----
+  const prev = state.prevBSL;
+  const delta = (prev===null) ? 0 : Math.abs(bsl - prev);
+  let msg, cls, rateText, nextCheck, statusText;
+
+  if(bsl < 80){
+    state.hypo = {mode:'severe', elapsed:0, consecutiveMid:0, lastRateBeforeStop: state.rate, pendingInterval:1};
+    msg = `<b>BSL ${bsl}</b>\n` +
+      `→ BSL &lt; 80 → Hypoglycemia (4번 항목)\n` +
+      `🛑 RI STOP (CIV 중단 유지)\n` +
+      `① 적극적 hypoglycemia 처치\n` +
+      `② 1시간 후 BSL 재검 (해소까지 q1hr)`;
+    cls = 'severe';
+    rateText = `STOP (${state.rate.toFixed(1)} 보유)`;
+    nextCheck = '1시간 후 (q1hr)';
+    statusText = 'Hypo &lt;80 (STOP)';
+  } else if(bsl < 100){
+    state.hypo = {mode:'mild', elapsed:0, consecutiveMid:1, lastRateBeforeStop: state.rate, pendingInterval:2};
+    msg = `<b>BSL ${bsl}</b>\n` +
+      `→ 80 ≤ BSL &lt; 100 → Hypoglycemia (4번 항목)\n` +
+      `🛑 RI STOP (CIV 중단 유지)\n` +
+      `다음 BSL 재검: 2시간 후 (해소까지 q2hr)`;
+    cls = 'mild';
+    rateText = `STOP (${state.rate.toFixed(1)} 보유)`;
+    nextCheck = '2시간 후 (q2hr)';
+    statusText = 'Hypo 80-100 (STOP)';
+  } else if(bsl < 140){
+    state.rate = Math.max(0, state.rate - 2);
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    msg = `<b>BSL ${bsl}</b>\n→ 100 ≤ BSL &lt; 140\n` +
+      `▶ Rate − 2 U/hr → 새 Rate: <b>${state.rate} U/hr</b>\n` +
+      (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+    cls = 'normal';
+    rateText = `${state.rate} U/hr (−2)`;
+    statusText = '100-140 (−2)';
+  } else if(bsl < 180){
+    state.rate = Math.max(0, state.rate - 1);
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    msg = `<b>BSL ${bsl}</b>\n→ 140 ≤ BSL &lt; 180\n` +
+      `▶ Rate − 1 U/hr → 새 Rate: <b>${state.rate} U/hr</b>\n` +
+      (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+    cls = 'normal';
+    rateText = `${state.rate} U/hr (−1)`;
+    statusText = '140-180 (−1)';
+  } else if(bsl < 240){
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    msg = `<b>BSL ${bsl}</b>\n→ 180 ≤ BSL &lt; 240 (Target range)\n` +
+      `▶ 현 Rate 유지: <b>${state.rate} U/hr</b>\n` +
+      (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+    cls = 'target';
+    rateText = `${state.rate} U/hr (유지)`;
+    statusText = 'Target (유지)';
+  } else if(bsl < 300){
+    const trendDown = (prev!==null && bsl < prev);
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    if(trendDown){
+      msg = `<b>BSL ${bsl}</b>\n→ 240 ≤ BSL &lt; 300, 직전(${prev}) 대비 감소 추세\n` +
+        `▶ 감소 추세이므로 현 Rate 유지: <b>${state.rate} U/hr</b>\n` +
+        (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+      rateText = `${state.rate} U/hr (감소추세→유지)`;
+      statusText = '240-300 (감소추세 유지)';
+    } else {
+      state.rate = state.rate + 1;
+      msg = `<b>BSL ${bsl}</b>\n→ 240 ≤ BSL &lt; 300\n` +
+        `▶ Rate + 1 U/hr → 새 Rate: <b>${state.rate} U/hr</b>\n` +
+        (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+      rateText = `${state.rate} U/hr (+1)`;
+      statusText = '240-300 (+1)';
+    }
+    cls = 'normal';
+  } else if(bsl < 350){
+    const trendDown = (prev!==null && bsl < prev);
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    if(trendDown){
+      msg = `<b>BSL ${bsl}</b>\n→ 300 ≤ BSL &lt; 350, 직전(${prev}) 대비 감소 추세\n` +
+        `▶ 감소 추세이므로 현 Rate 유지: <b>${state.rate} U/hr</b>\n` +
+        (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+      rateText = `${state.rate} U/hr (감소추세→유지)`;
+      statusText = '300-350 (감소추세 유지)';
+    } else {
+      state.rate = state.rate + 2;
+      msg = `<b>BSL ${bsl}</b>\n→ 300 ≤ BSL &lt; 350\n` +
+        `▶ Rate + 2 U/hr → 새 Rate: <b>${state.rate} U/hr</b>\n` +
+        (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+      rateText = `${state.rate} U/hr (+2)`;
+      statusText = '300-350 (+2)';
+    }
+    cls = 'normal';
+  } else {
+    nextCheck = (delta>=80) ? '1시간 후' : '4시간 후';
+    msg = `<b>BSL ${bsl}</b>\n→ BSL ≥ 350\n` +
+      `⚠ <b>진료과 Notify 필요</b>\n` +
+      `현 Rate 유지: <b>${state.rate} U/hr</b> (증량 보류, notify 후 처방 변경 가능)\n` +
+      (delta>=80 ? `ΔBSL=${delta} (≥80) → 1시간 후 재검` : `다음 BSL 재검: 4시간 후 (q4hr)`);
+    cls = 'notify';
+    rateText = `${state.rate} U/hr (Notify)`;
+    statusText = '≥350 (Notify)';
+  }
+
+  state.prevBSL = bsl;
+  showResult(msg, cls);
+  addHistory(bsl, statusText, rateText, nextCheck);
+  updateStatusPanel(nextCheck);
+}
+</script>
+</body>
+</html>
